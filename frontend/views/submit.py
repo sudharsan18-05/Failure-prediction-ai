@@ -3,7 +3,7 @@ from urllib.error import HTTPError, URLError
 
 import streamlit as st
 
-from frontend.utils import call_api, show_analysis
+from frontend.utils import call_api, page_header, show_analysis
 
 UNKNOWN = "Not known yet"
 
@@ -16,91 +16,92 @@ def _error_detail(error: HTTPError) -> str:
 
 
 def page_submit():
-    st.title("Submit Your Project")
-    st.write("Fill in what you know. Mark anything unknown using the checkboxes.")
-
-    # ---------------- Section 1 ----------------
-    st.header("Section 1 — Project Basics")
-    project_name = st.text_input("Project name *")
-    project_type = st.selectbox(
-        "Project type",
-        ["Startup", "Business plan", "Hackathon", "College project", "Innovation concept", UNKNOWN],
-    )
-    description_unknown = st.checkbox("Description not known yet")
-    description = UNKNOWN if description_unknown else st.text_area("Description (minimum 50 characters)")
-    problem_unknown = st.checkbox("Problem being solved not known yet")
-    problem = UNKNOWN if problem_unknown else st.text_area("Problem being solved")
-    solution_unknown = st.checkbox("Proposed solution not known yet")
-    solution = UNKNOWN if solution_unknown else st.text_area("Proposed solution")
-
-    # ---------------- Section 2 ----------------
-    st.header("Section 2 — Market & Customers")
-    industry_choice = st.selectbox(
-        "Industry / sector",
-        ["Technology", "Healthcare", "Education", "Finance", "Agriculture",
-         "E-commerce / Retail", "Manufacturing", "Transportation / Logistics",
-         "Energy", "Entertainment / Media", "Other", UNKNOWN],
-    )
-    industry = st.text_input("Specify the industry") if industry_choice == "Other" else industry_choice
-    target_customers = st.selectbox(
-        "Target customers", ["B2B", "B2C", "B2G", "Internal / Academic", UNKNOWN]
-    )
-    audience_unknown = st.checkbox("Target audience not known yet")
-    audience = UNKNOWN if audience_unknown else st.text_area("Target audience description")
-    geographic_scope = st.selectbox(
-        "Geographic scope", ["Global", "Country", "Region / State", "City", UNKNOWN]
-    )
-    location = (
-        st.text_input("Location")
-        if geographic_scope in {"Country", "Region / State", "City"}
-        else None
+    page_header(
+        "Submit Your Project",
+        "Fill in what you know. Mark anything unknown using the checkboxes.",
     )
 
-    # ---------------- Section 3 ----------------
-    st.header("Section 3 — Business & Resources")
-    business_model = st.selectbox(
-        "Business model",
-        ["Subscription", "One-time sale", "Marketplace", "Free with ads",
-         "Freemium", "Not decided", UNKNOWN],
-    )
-    budget_status = st.selectbox("Budget", ["Amount", "None", UNKNOWN])
-    budget, currency = None, None
-    if budget_status == "Amount":
-        amount_col, currency_col = st.columns([2, 1])
-        with amount_col:
-            budget = st.number_input("Budget amount", min_value=0.0, step=100.0)
-        with currency_col:
-            currency = st.selectbox(
-                "Currency", ["Select currency", "USD", "INR", "EUR", "GBP", "Other"]
-            )
-        if currency == "Select currency":
-            currency = None
-        elif currency == "Other":
-            currency = st.text_input("Enter currency code") or None
+    with st.container(border=True):
+        st.subheader("Section 1 — Project Basics")
+        project_name = st.text_input("Project name *")
+        project_type = st.selectbox(
+            "Project type",
+            ["Startup", "Business plan", "Hackathon", "College project", "Innovation concept", UNKNOWN],
+        )
+        description_unknown = st.checkbox("Description not known yet")
+        description = UNKNOWN if description_unknown else st.text_area("Description (minimum 50 characters)")
+        problem_unknown = st.checkbox("Problem being solved not known yet")
+        problem = UNKNOWN if problem_unknown else st.text_area("Problem being solved")
+        solution_unknown = st.checkbox("Proposed solution not known yet")
+        solution = UNKNOWN if solution_unknown else st.text_area("Proposed solution")
 
-    runway_status = st.selectbox("Runway / timeline", ["Enter months", UNKNOWN])
-    runway_months = (
-        st.number_input("Months", min_value=0, step=1)
-        if runway_status == "Enter months"
-        else None
-    )
+    with st.container(border=True):
+        st.subheader("Section 2 — Market & Customers")
+        industry_choice = st.selectbox(
+            "Industry / sector",
+            ["Technology", "Healthcare", "Education", "Finance", "Agriculture",
+             "E-commerce / Retail", "Manufacturing", "Transportation / Logistics",
+             "Energy", "Entertainment / Media", "Other", UNKNOWN],
+        )
+        industry = st.text_input("Specify the industry") if industry_choice == "Other" else industry_choice
+        target_customers = st.selectbox(
+            "Target customers", ["B2B", "B2C", "B2G", "Internal / Academic", UNKNOWN]
+        )
+        audience_unknown = st.checkbox("Target audience not known yet")
+        audience = UNKNOWN if audience_unknown else st.text_area("Target audience description")
+        geographic_scope = st.selectbox(
+            "Geographic scope", ["Global", "Country", "Region / State", "City", UNKNOWN]
+        )
+        location = (
+            st.text_input("Location")
+            if geographic_scope in {"Country", "Region / State", "City"}
+            else None
+        )
 
-    # ---------------- Section 4 ----------------
-    st.header("Section 4 — Competitors")
-    competitor_choice = st.selectbox(
-        "Known competitors", ["Enter competitors", "No known competitors", UNKNOWN]
-    )
-    competitor_text = (
-        st.text_area("One per line: Name | website URL")
-        if competitor_choice == "Enter competitors"
-        else None
-    )
+    with st.container(border=True):
+        st.subheader("Section 3 — Business & Resources")
+        business_model = st.selectbox(
+            "Business model",
+            ["Subscription", "One-time sale", "Marketplace", "Free with ads",
+             "Freemium", "Not decided", UNKNOWN],
+        )
+        budget_status = st.selectbox("Budget", ["Amount", "None", UNKNOWN])
+        budget, currency = None, None
+        if budget_status == "Amount":
+            amount_col, currency_col = st.columns([2, 1])
+            with amount_col:
+                budget = st.number_input("Budget amount", min_value=0.0, step=100.0)
+            with currency_col:
+                currency = st.selectbox(
+                    "Currency", ["Select currency", "USD", "INR", "EUR", "GBP", "Other"]
+                )
+            if currency == "Select currency":
+                currency = None
+            elif currency == "Other":
+                currency = st.text_input("Enter currency code") or None
+
+        runway_status = st.selectbox("Runway / timeline", ["Enter months", UNKNOWN])
+        runway_months = (
+            st.number_input("Months", min_value=0, step=1)
+            if runway_status == "Enter months"
+            else None
+        )
+
+    with st.container(border=True):
+        st.subheader("Section 4 — Competitors")
+        competitor_choice = st.selectbox(
+            "Known competitors", ["Enter competitors", "No known competitors", UNKNOWN]
+        )
+        competitor_text = (
+            st.text_area("One per line: Name | website URL")
+            if competitor_choice == "Enter competitors"
+            else None
+        )
 
     submitted = st.button("Save and analyze", type="primary")
     if not submitted:
         return
 
-    # ---------------- Parse competitors ----------------
     known_competitors = []
     if competitor_choice == "Enter competitors":
         for line in (competitor_text or "").splitlines():
@@ -109,7 +110,6 @@ def page_submit():
             if name:
                 known_competitors.append(f"{name} ({url})" if separator and url else name)
 
-    # ---------------- Validation ----------------
     errors = []
     if not project_name.strip():
         errors.append("Project name is required")
@@ -154,7 +154,6 @@ def page_submit():
         ),
     }
 
-    # ---------------- Save project ----------------
     try:
         with st.spinner("Saving project..."):
             saved = call_api("/projects", "POST", submission)
@@ -178,7 +177,6 @@ def page_submit():
         st.error("The backend returned an invalid JSON response while saving the project.")
         return
 
-    # ---------------- Market analysis ----------------
     try:
         with st.spinner("Generating analysis — this may take a few minutes..."):
             result = call_api(f"/projects/{project_id}/market-analysis", "POST")

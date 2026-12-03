@@ -83,6 +83,39 @@ class ProjectCreate(BaseModel):
         "unknown",
     ] = "unknown"
 
+    # Additional inputs for V2 assessment scoring.
+    # None means the information has not been provided.
+    current_stage: Optional[
+        Literal["Idea", "Prototype", "MVP", "Live", "Revenue"]
+    ] = None
+
+    team_size: Optional[int] = Field(
+        default=None,
+        ge=1,
+        strict=True,
+    )
+
+    team_roles_covered: Optional[
+        list[
+            Literal[
+                "Engineering",
+                "Domain",
+                "Sales/Marketing",
+                "Operations",
+            ]
+        ]
+    ] = None
+
+    founder_commitment: Optional[
+        Literal["Full-time", "Part-time", "Student"]
+    ] = None
+
+    target_launch_months: Optional[int] = Field(
+        default=None,
+        ge=1,
+        strict=True,
+    )
+
     @field_validator(
         "project_name",
         "project_type",
@@ -182,10 +215,16 @@ class ProjectResponse(BaseModel):
     competitors_status: str
     created_at: datetime
 
+    current_stage: Optional[str] = None
+    team_size: Optional[int] = None
+    team_roles_covered: Optional[list[str]] = None
+    founder_commitment: Optional[str] = None
+    target_launch_months: Optional[int] = None
+
     model_config = {"from_attributes": True}
 
 
-# Milestone 1 - Market analysis output
+# Milestone 1 - V1 market analysis output
 
 class MarketSize(BaseModel):
     value: Optional[float]
@@ -333,7 +372,7 @@ class AnalysisResponse(BaseModel):
         return v
 
 
-# Milestone 2 - Risk, SWOT, and feasibility output
+# Milestone 2 - V1 risk, SWOT, and feasibility output
 
 class RiskAssessment(BaseModel):
     score: Optional[float] = Field(
@@ -382,3 +421,12 @@ class AssessmentResponse(BaseModel):
     assessment_id: int
     created_at: datetime
     result: AssessmentResult
+
+from services.ai_models import AssessmentV2
+
+
+class AssessmentResponseV2(BaseModel):
+    project_id: int
+    assessment_id: int
+    created_at: datetime
+    result: AssessmentV2

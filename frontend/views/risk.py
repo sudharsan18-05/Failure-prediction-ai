@@ -1,9 +1,10 @@
+import html
 import json
 from urllib.error import HTTPError, URLError
 
 import streamlit as st
 
-from frontend.utils import call_api
+from frontend.utils import call_api, count_chart, page_header, score_card
 
 # Endpoints from the Swagger page (Milestone 2).
 # COMBINED_PATH matches routers/assessments.py. Set it to None to use the three separate endpoints below.
@@ -12,18 +13,18 @@ RISK_PATH = "/api/projects/{id}/risk-assessment"
 SWOT_PATH = "/api/projects/{id}/swot"
 FEASIBILITY_PATH = "/api/projects/{id}/feasibility"
 
-LEVEL_COLORS = {"low": "#16a34a", "medium": "#f59e0b", "high": "#dc2626", "unknown": "#6b7280"}
+LEVEL_COLORS = {"low": "#15803D", "medium": "#D97706", "high": "#DC2626", "unknown": "#6B7280"}
 VERDICT_LABELS = {
-    "feasible": ("Feasible", "#16a34a"),
-    "feasible_with_conditions": ("Feasible with conditions", "#f59e0b"),
-    "not_feasible": ("Not feasible", "#dc2626"),
-    "insufficient_information": ("Insufficient information", "#6b7280"),
+    "feasible": ("Feasible", "#15803D"),
+    "feasible_with_conditions": ("Feasible with conditions", "#D97706"),
+    "not_feasible": ("Not feasible", "#DC2626"),
+    "insufficient_information": ("Insufficient information", "#6B7280"),
 }
 SWOT_BOXES = [
-    ("strengths", "Strengths", "#dcfce7", "#166534"),
-    ("weaknesses", "Weaknesses", "#fee2e2", "#991b1b"),
-    ("opportunities", "Opportunities", "#dbeafe", "#1e40af"),
-    ("threats", "Threats", "#fef3c7", "#92400e"),
+    ("strengths", "Strengths", "#ECFDF3", "#166534"),
+    ("weaknesses", "Weaknesses", "#FEF2F2", "#991B1B"),
+    ("opportunities", "Opportunities", "#EEF2FF", "#3730A3"),
+    ("threats", "Threats", "#FFFBEB", "#92400E"),
 ]
 
 
@@ -67,10 +68,11 @@ def _fetch(project_id, method):
     )
 
 
-def _card(title, body_html, bg="#f8fafc", fg="#0f172a"):
+def _card(title, body_html, bg="#F8FAFC", fg="#1B2430"):
     st.markdown(
-        f"<div style='background:{bg};color:{fg};padding:14px 16px;border-radius:10px;"
-        f"height:100%'><b>{title}</b><ul style='margin:6px 0 0 18px;padding:0'>{body_html}</ul></div>",
+        f"<div class='va-swot' style='background:{bg};color:{fg}'>"
+        f"<div class='va-swot-title'>{html.escape(title)}</div>"
+        f"<ul>{body_html}</ul></div>",
         unsafe_allow_html=True,
     )
 
@@ -79,39 +81,48 @@ def _items(values):
     values = values or []
     if not values:
         return "<li>No data</li>"
-    return "".join(f"<li>{v}</li>" for v in values)
+    return "".join(f"<li>{html.escape(str(value))}</li>" for value in values)
 
 
 def show_assessment(result: dict):
-    risk = result.get("risk", {})
-    swot = result.get("swot", {})
-    feas = result.get("feasibility", {})
+    risk = result.get("risk", {}) or {}
+    swot = result.get("swot", {}) or {}
+    feas = result.get("feasibility", {}) or {}
 
-    # ---- Risk ----
-    st.subheader("Risk Assessment")
     score = risk.get("score")
     level = (risk.get("level") or "unknown").lower()
     color = LEVEL_COLORS.get(level, LEVEL_COLORS["unknown"])
-    col1, col2 = st.columns([1, 2])
-    with col1:
+    verdict_label, verdict_color = VERDICT_LABELS.get(
+        feas.get("verdict"), ("Not available", "#6B7280")
+    )
+    fscore = feas.get("score")
+
+    st.markdown("<p class='va-section-label'>Decision overview</p>", unsafe_allow_html=True)
+    risk_col, feas_col = st.columns(2)
+    with risk_col:
         score_text = "N/A" if score is None else f"{score:.0f}"
-        st.markdown(
-            f"<div style='text-align:center;padding:18px;border:2px solid {color};border-radius:12px'>"
-            f"<div style='font-size:14px'>Overall Risk Score</div>"
-            f"<div style='font-size:52px;font-weight:700;color:{color}'>{score_text}</div>"
-            f"<div style='font-weight:700;color:{color}'>{level.upper()} RISK</div></div>",
-            unsafe_allow_html=True,
-        )
+        score_card("Overall Risk Score", score_text, f"{level.upper()} RISK", color)
         if score is not None:
             st.progress(min(max(score / 100, 0.0), 1.0))
-    with col2:
-        if risk.get("explanation"):
-            st.write(risk["explanation"])
-        st.markdown("**Key risk factors**")
-        for factor in risk.get("factors", []) or ["No risk factors returned"]:
-            st.markdown(f"- {factor}")
+    with feas_col:
+        score_card(
+            "Feasibility Score",
+            "N/A" if fscore is None else f"{fscore:.0f}%",
+            verdict_label,
+            verdict_color,
+        )
+        if fscore is not None:
+            st.progress(min(max(fscore / 100, 0.0), 1.0))
 
-    # ---- SWOT ----
+    st.subheader("Risk Assessment")
+    if level == "unknown":
+        st.info("A risk level was not returned for this assessment. Review the factors below before making a decision.")
+    if risk.get("explanation"):
+        st.write(risk["explanation"])
+    st.markdown("**Key risk factors**")
+    for factor in risk.get("factors", []) or ["No risk factors returned"]:
+        st.markdown(f"- {factor}")
+
     st.subheader("SWOT Analysis")
     row1 = st.columns(2)
     row2 = st.columns(2)
@@ -119,33 +130,24 @@ def show_assessment(result: dict):
         with col:
             _card(label, _items(swot.get(key)), bg, fg)
             st.write("")
-
-    # ---- Feasibility ----
-    st.subheader("Project Feasibility")
-    verdict_label, verdict_color = VERDICT_LABELS.get(
-        feas.get("verdict"), ("Not available", "#6b7280")
+    count_chart(
+        "SWOT coverage",
+        ["Strengths", "Weaknesses", "Opportunities", "Threats"],
+        [
+            len(swot.get("strengths") or []),
+            len(swot.get("weaknesses") or []),
+            len(swot.get("opportunities") or []),
+            len(swot.get("threats") or []),
+        ],
     )
-    fcol1, fcol2 = st.columns([1, 2])
-    with fcol1:
-        fscore = feas.get("score")
-        st.markdown(
-            f"<div style='text-align:center;padding:18px;border:2px solid {verdict_color};border-radius:12px'>"
-            f"<div style='font-size:14px'>Feasibility Score</div>"
-            f"<div style='font-size:52px;font-weight:700;color:{verdict_color}'>"
-            f"{'N/A' if fscore is None else f'{fscore:.0f}%'}</div>"
-            f"<div style='font-weight:700;color:{verdict_color}'>{verdict_label}</div></div>",
-            unsafe_allow_html=True,
-        )
-        if fscore is not None:
-            st.progress(min(max(fscore / 100, 0.0), 1.0))
-    with fcol2:
-        if feas.get("explanation"):
-            st.write(feas["explanation"])
-        st.markdown("**Constraints**")
-        for constraint in feas.get("constraints", []) or ["No constraints returned"]:
-            st.markdown(f"- {constraint}")
 
-    # ---- Missing info / assumptions ----
+    st.subheader("Project Feasibility")
+    if feas.get("explanation"):
+        st.write(feas["explanation"])
+    st.markdown("**Constraints**")
+    for constraint in feas.get("constraints", []) or ["No constraints returned"]:
+        st.markdown(f"- {constraint}")
+
     left, right = st.columns(2)
     with left:
         with st.expander("Missing information", expanded=bool(result.get("missing_information"))):
@@ -158,7 +160,10 @@ def show_assessment(result: dict):
 
 
 def page_risk():
-    st.title("Risk, SWOT & Feasibility")
+    page_header(
+        "Risk, SWOT & Feasibility",
+        "Generate a new assessment or load the latest saved result for a project.",
+    )
 
     default_id = st.session_state.get("current_project_id") or 1
     project_id = st.number_input("Project ID", min_value=1, step=1, value=int(default_id))
@@ -179,6 +184,12 @@ def page_risk():
     except HTTPError as error:
         if error.code == 404 and not generate:
             st.warning("No saved assessment for this project yet. Click Generate assessment.")
+        elif error.code == 501:
+            st.warning(
+                "Assessment generation is not available yet. "
+                f"{_detail(error)} "
+                "You can load a previously saved assessment if one exists."
+            )
         else:
             st.error(f"Backend error {error.code}: {_detail(error)}")
         return

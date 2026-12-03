@@ -8,36 +8,242 @@ import streamlit as st
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
 
+STYLES = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap');
+:root { --ink:#172033; --muted:#667085; --line:#E6E8EC; --paper:#FCFBF9; --panel:#FFFFFF; --accent:#5146D8; --nav:#111827; }
+html, body, [class*="css"] { font-family:'DM Sans', sans-serif; color:var(--ink); }
+body { background:var(--paper); }
+section[data-testid="stSidebar"] {
+    background: #111827;
+}
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
+    color: #C9D2E3;
+}
+section[data-testid="stSidebar"] hr {
+    border-color: rgba(255, 255, 255, 0.12);
+}
+section[data-testid="stSidebar"] .stButton button {
+    border-radius: 8px;
+    font-weight: 600;
+    min-height: 2.5rem;
+}
+section[data-testid="stSidebar"] button[kind="secondary"],
+section[data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] {
+    background: rgba(255, 255, 255, 0.04);
+    color: #E8EDF5;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+section[data-testid="stSidebar"] button[kind="primary"],
+section[data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] {
+    background: #4F46E5;
+    color: #FFFFFF;
+    border: 1px solid #4F46E5;
+}
+.block-container {
+    padding-top: 2.5rem;
+    padding-bottom: 3.5rem;
+    max-width: 1180px;
+}
+.va-brand-lockup { display:flex; gap:10px; align-items:center; margin-bottom:20px; }
+.va-mark { display:grid; place-items:center; width:34px; height:34px; border-radius:9px; background:#6C63E8; color:#fff; font:800 12px Manrope,sans-serif; letter-spacing:-.06em; }
+.va-brand {
+    color: #FFFFFF;
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+}
+.va-brand-sub {
+    color: #A9B4CC;
+    font-size: 0.86rem;
+    margin: 4px 0 18px;
+}
+.va-nav-label {
+    color: #8B97B3;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+}
+.va-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #D5DCEC;
+    font-size: 0.86rem;
+    font-weight: 600;
+}
+.va-status span {
+    width: 8px;
+    height: 8px;
+    border-radius: 99px;
+    display: inline-block;
+}
+.va-kicker {
+    color: #5B55C9;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0 0 4px;
+}
+.va-title {
+    color: #172033;
+    font-family:Manrope,sans-serif;
+    font-size: 2.35rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    margin: 0 0 2px;
+}
+.va-result-title {
+    color: #1B2430;
+    font-size: 1.45rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0.4rem 0 0.2rem;
+}
+.va-score {
+    text-align: center;
+    padding: 20px 16px 16px;
+    border: 2px solid #E5E7EB;
+    border-radius: 10px;
+    background: #FFFFFF;
+    box-shadow:0 2px 12px rgba(16,24,40,.04);
+}
+.va-score-label {
+    color: #64748B;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+.va-score-value {
+    font-size: 3rem;
+    font-weight: 700;
+    line-height: 1.1;
+    margin: 4px 0;
+}
+.va-score-caption {
+    font-size: 0.92rem;
+    font-weight: 700;
+}
+.va-swot {
+    border-radius: 10px;
+    padding: 16px 16px 10px;
+    min-height: 168px;
+}
+.va-swot-title {
+    font-weight: 700;
+    font-size: 1rem;
+}
+.va-swot ul {
+    margin: 8px 0 0 18px;
+    padding: 0;
+}
+.va-footer {
+    text-align: center;
+    color: #64748B;
+    font-size: 0.8rem;
+    margin: 0;
+}
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    background: #FFFFFF;
+    border:1px solid #E6E8EC;
+    border-radius: 10px;
+    box-shadow:0 2px 10px rgba(16,24,40,.025);
+}
+.va-page-intro { color:#667085; max-width:700px; margin-top:0; }
+.va-section-label { color:#667085; font-size:.72rem; font-weight:700; letter-spacing:.09em; text-transform:uppercase; margin:0 0 4px; }
+.va-stat { padding:16px 18px; border:1px solid #E6E8EC; border-radius:10px; background:#fff; }
+.va-stat-label { color:#667085; font-size:.78rem; font-weight:600; }
+.va-stat-value { color:#172033; font:700 1.5rem Manrope,sans-serif; margin-top:4px; }
+.va-table-note { color:#667085; font-size:.84rem; margin:0 0 10px; }
+.va-empty { border:1px dashed #CBD0D8; border-radius:10px; padding:34px; text-align:center; background:#fff; }
+.va-callout { border-left:3px solid #5B55C9; background:#F5F4FF; padding:12px 14px; border-radius:0 8px 8px 0; color:#37336F; }
+div[data-testid="stDataFrame"] { border:1px solid #E6E8EC; border-radius:8px; overflow:hidden; }
+.stButton button { border-radius:8px; font-weight:600; }
+label[data-testid="stWidgetLabel"] p { font-weight:600; color:#344054; }
+</style>
+"""
 
-def call_api(path, method="GET", data=None):
+
+def inject_styles():
+    st.markdown(STYLES, unsafe_allow_html=True)
+
+
+def page_header(title: str, description: str):
+    st.markdown(
+        f"<p class='va-kicker'>VentureAnalyzer</p>"
+        f"<h1 class='va-title'>{html.escape(title)}</h1>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(f"<p class='va-page-intro'>{html.escape(description)}</p>", unsafe_allow_html=True)
+
+
+def score_card(label: str, value: str, caption: str, color: str):
+    st.markdown(
+        f"<div class='va-score' style='border-color:{html.escape(color)}'>"
+        f"<div class='va-score-label'>{html.escape(label)}</div>"
+        f"<div class='va-score-value' style='color:{html.escape(color)}'>{html.escape(value)}</div>"
+        f"<div class='va-score-caption' style='color:{html.escape(color)}'>{html.escape(caption)}</div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def count_chart(title: str, labels, values):
+    if not values or not any(values):
+        return
+    try:
+        import pandas as pd
+    except ImportError:
+        return
+    frame = pd.DataFrame({"Category": list(labels), "Count": list(values)})
+    st.markdown(f"**{html.escape(title)}**")
+    try:
+        st.bar_chart(frame, x="Category", y="Count", height=240)
+    except TypeError:
+        st.bar_chart(frame.set_index("Category"))
+
+
+def call_api(path, method="GET", data=None, timeout=15):
     body = json.dumps(data).encode("utf-8") if data is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
     request = Request(f"{API_URL}{path}", data=body, headers=headers, method=method)
-    with urlopen(request, timeout=15) as response:
+    with urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
-def confidence_badge(level: str) -> str:
-    colors = {"high": "#198754", "medium": "#fd7e14", "low": "#dc3545"}
-    label = str(level or "unknown")
-    color = colors.get(label.lower(), "#6c757d")
+def _badge(label: str, color: str) -> str:
     return (
-        f'<span style="background-color:{color};color:white;border-radius:4px;'
-        f'padding:3px 9px;font-size:0.78em;font-weight:600">{html.escape(label.title())}</span>'
+        f'<span style="background-color:{color};color:white;border-radius:999px;'
+        f'padding:4px 10px;font-size:0.75rem;font-weight:600;letter-spacing:0.01em">'
+        f"{html.escape(label)}</span>"
     )
+
+
+def confidence_badge(level: str) -> str:
+    colors = {"high": "#15803D", "medium": "#D97706", "low": "#DC2626"}
+    label = str(level or "unknown")
+    color = colors.get(label.lower(), "#6B7280")
+    return _badge(label.title(), color)
 
 
 def status_badge(status: str) -> str:
     colors = {
-        "found": "#198754", "complete": "#198754", "partial": "#fd7e14",
-        "insufficient": "#6c757d", "pending": "#0d6efd", "failed": "#dc3545",
+        "found": "#15803D",
+        "complete": "#15803D",
+        "partial": "#D97706",
+        "insufficient": "#6B7280",
+        "pending": "#4F46E5",
+        "failed": "#DC2626",
     }
     label = str(status or "unknown")
-    color = colors.get(label.lower(), "#6c757d")
-    return (
-        f'<span style="background-color:{color};color:white;border-radius:4px;'
-        f'padding:3px 9px;font-size:0.78em;font-weight:600">{html.escape(label.title())}</span>'
-    )
+    color = colors.get(label.lower(), "#6B7280")
+    return _badge(label.title(), color)
 
 
 def _label(key: str) -> str:
@@ -74,27 +280,67 @@ def _render_list(items):
                 st.markdown(f"- {item}")
 
 
+def _confidence_counts(analysis, market, competition):
+    found = []
+    overall = analysis.get("overall_confidence")
+    if overall:
+        found.append(str(overall))
+    size = market.get("market_size") or {}
+    if size.get("confidence"):
+        found.append(str(size["confidence"]))
+    for trend in market.get("growth_trends") or []:
+        if isinstance(trend, dict) and trend.get("confidence"):
+            found.append(str(trend["confidence"]))
+    for competitor in competition.get("competitors") or []:
+        if isinstance(competitor, dict) and competitor.get("confidence"):
+            found.append(str(competitor["confidence"]))
+
+    order = ("high", "medium", "low")
+    counts = {name: 0 for name in order}
+    other = 0
+    for label in found:
+        key = label.lower()
+        if key in counts:
+            counts[key] += 1
+        else:
+            other += 1
+    labels = ["High", "Medium", "Low"]
+    values = [counts["high"], counts["medium"], counts["low"]]
+    if other:
+        labels.append("Other")
+        values.append(other)
+    return labels, values
+
+
 def show_analysis(analysis: dict, project_name=None, analysis_status="complete"):
     analysis = analysis if isinstance(analysis, dict) else {}
     market = analysis.get("market_analysis") or {}
     competition = analysis.get("competitor_analysis") or {}
     sources = []
+    title = project_name or f"Project #{analysis.get('project_id', '')}".strip()
 
-    st.title(project_name or f"Project #{analysis.get('project_id', '')}".strip())
+    st.markdown(f"<h2 class='va-result-title'>{html.escape(title)}</h2>", unsafe_allow_html=True)
     st.caption("Project analysis overview")
-    status_col, confidence_col, model_col = st.columns([1, 1, 2])
+    status_col, confidence_col, model_col = st.columns(3)
     with status_col:
-        st.markdown("**Status**")
-        st.markdown(status_badge(analysis_status), unsafe_allow_html=True)
+        with st.container(border=True):
+            st.caption("Status")
+            st.markdown(status_badge(analysis_status), unsafe_allow_html=True)
     with confidence_col:
-        st.markdown("**Overall confidence**")
-        st.markdown(
-            confidence_badge(analysis.get("overall_confidence")),
-            unsafe_allow_html=True,
-        )
+        with st.container(border=True):
+            st.caption("Overall confidence")
+            st.markdown(
+                confidence_badge(analysis.get("overall_confidence")),
+                unsafe_allow_html=True,
+            )
     with model_col:
-        st.markdown("**Model**")
-        st.write(analysis.get("model") or "Not provided")
+        with st.container(border=True):
+            st.caption("Model")
+            st.write(analysis.get("model") or "Not provided")
+
+    chart_labels, chart_values = _confidence_counts(analysis, market, competition)
+    if any(chart_values):
+        count_chart("Confidence signals in this analysis", chart_labels, chart_values)
 
     summary = market.get("market_summary")
     if summary:
@@ -106,9 +352,6 @@ def show_analysis(analysis: dict, project_name=None, analysis_status="complete")
     left, right = st.columns([1.15, 0.85])
     with left:
         st.header("Market Analysis")
-        if market.get("market_summary"):
-            st.subheader("Market Overview")
-            st.write(market["market_summary"])
         if market.get("target_market_description"):
             st.subheader("Target Customers")
             st.write(market["target_market_description"])
@@ -116,18 +359,23 @@ def show_analysis(analysis: dict, project_name=None, analysis_status="complete")
         size = market.get("market_size") or {}
         if any(size.get(key) is not None for key in ("value", "unit", "source", "confidence")):
             st.subheader("Market Size")
-            if size.get("value") is not None:
-                st.write(f"{size['value']} {size.get('unit') or ''}".strip())
-            else:
-                st.caption("No market-size estimate provided")
-            if size.get("confidence"):
-                st.markdown(confidence_badge(size["confidence"]), unsafe_allow_html=True)
-            if size.get("source"):
-                if _valid_url(size["source"]):
-                    st.markdown(f"[View source]({size['source']})")
-                    sources.append(("Market size", size["source"]))
+            with st.container(border=True):
+                if size.get("value") is not None:
+                    st.markdown(
+                        f"<div class='va-score-value' style='font-size:1.8rem;color:#1B2430'>"
+                        f"{html.escape(str(size['value']))} {html.escape(str(size.get('unit') or ''))}</div>",
+                        unsafe_allow_html=True,
+                    )
                 else:
-                    st.caption(f"Source: {size['source']}")
+                    st.caption("No market-size estimate provided")
+                if size.get("confidence"):
+                    st.markdown(confidence_badge(size["confidence"]), unsafe_allow_html=True)
+                if size.get("source"):
+                    if _valid_url(size["source"]):
+                        st.markdown(f"[View source]({size['source']})")
+                        sources.append(("Market size", size["source"]))
+                    else:
+                        st.caption(f"Source: {size['source']}")
 
         trends = market.get("growth_trends") or []
         if trends:
@@ -171,9 +419,10 @@ def show_analysis(analysis: dict, project_name=None, analysis_status="complete")
                             sources.append((title or "Challenge", value))
                         elif key.lower() in {"severity", "impact"}:
                             st.markdown(
-                                f'<span style="background:#6c757d;color:white;border-radius:4px;'
-                                f'padding:3px 9px;font-size:0.78em">{html.escape(_label(key))}: '
-                                f'{html.escape(str(value))}</span>', unsafe_allow_html=True
+                                f'<span style="background:#6B7280;color:white;border-radius:999px;'
+                                f'padding:4px 10px;font-size:0.75rem;font-weight:600">'
+                                f'{html.escape(_label(key))}: {html.escape(str(value))}</span>',
+                                unsafe_allow_html=True,
                             )
                         elif isinstance(value, (str, int, float, bool)):
                             st.markdown(f"**{_label(key)}:** {value}")
@@ -195,7 +444,14 @@ def show_analysis(analysis: dict, project_name=None, analysis_status="complete")
                     sources.append((name, competitor["source_url"]))
                 else:
                     st.markdown(f"### {name}")
-                for key in ("description", "positioning", "products_or_services", "strengths", "weaknesses", "gaps"):
+                for key in (
+                    "description",
+                    "positioning",
+                    "products_or_services",
+                    "strengths",
+                    "weaknesses",
+                    "gaps",
+                ):
                     value = competitor.get(key)
                     if value:
                         st.markdown(f"**{_label(key)}**")
@@ -204,7 +460,8 @@ def show_analysis(analysis: dict, project_name=None, analysis_status="complete")
                     st.markdown(confidence_badge(competitor["confidence"]), unsafe_allow_html=True)
                 if "verified_from_search" in competitor:
                     st.caption(
-                        "Verified from search" if competitor["verified_from_search"]
+                        "Verified from search"
+                        if competitor["verified_from_search"]
                         else "Not verified from search"
                     )
 
@@ -230,19 +487,21 @@ def show_analysis(analysis: dict, project_name=None, analysis_status="complete")
     assumptions = analysis.get("assumptions") or []
     missing_col, assumptions_col = st.columns(2)
     with missing_col:
-        st.subheader("Information Needed")
-        if missing:
-            st.warning("These project details are missing or uncertain.")
-            _render_list(missing)
-        else:
-            st.write("None identified")
+        with st.container(border=True):
+            st.subheader("Information Needed")
+            if missing:
+                st.warning("These project details are missing or uncertain.")
+                _render_list(missing)
+            else:
+                st.write("None identified")
     with assumptions_col:
-        st.subheader("Assumptions")
-        if assumptions:
-            st.caption("AI-generated assumptions — validate these before relying on them.")
-            _render_list(assumptions)
-        else:
-            st.write("None identified")
+        with st.container(border=True):
+            st.subheader("Assumptions")
+            if assumptions:
+                st.caption("AI-generated assumptions — validate these before relying on them.")
+                _render_list(assumptions)
+            else:
+                st.write("None identified")
 
     if sources:
         st.subheader("Sources & Evidence")

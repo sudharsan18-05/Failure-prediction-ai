@@ -1,72 +1,66 @@
 import streamlit as st
 
+from frontend.utils import call_api, inject_styles
 from frontend.views.projects import page_projects
 from frontend.views.risk import page_risk
 from frontend.views.status import page_status
 from frontend.views.submit import page_submit
 
 st.set_page_config(
-    page_title="VentureAnalyzer AI",
-    page_icon="📊",
+    page_title="VentureAnalyzer",
+    page_icon="VA",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
-# ── Top navigation bar ────────────────────────────────────────────────────────
-st.markdown(
-    """
-    <div style="
-        background-color: #1a1a2e;
-        padding: 14px 32px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 24px;
-    ">
-        <div>
-            <span style="
-                color: white;
-                font-size: 1.6rem;
-                font-weight: 700;
-                letter-spacing: 0.5px;
-            ">📊 VentureAnalyzer AI</span>
-            <span style="
-                color: #adb5bd;
-                font-size: 0.85rem;
-                margin-left: 14px;
-            ">Startup & Project Risk Analyzer</span>
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+inject_styles()
 
-# ── Navigation buttons ────────────────────────────────────────────────────────
-col1, col2, col3, col4, _ = st.columns([1, 1, 1, 1, 5])
-
-with col1:
-    if st.button("📝  Submit Project", use_container_width=True):
-        st.session_state["page"] = "Submit Project"
-
-with col2:
-    if st.button("🛡️  Risk Assessment", use_container_width=True):
-        st.session_state["page"] = "Risk Assessment"
-
-with col3:
-    if st.button("📁  My Projects", use_container_width=True):
-        st.session_state["page"] = "My Projects"
-
-with col4:
-    if st.button("🔧  System Status", use_container_width=True):
-        st.session_state["page"] = "System Status"
-
-st.divider()
-
-# ── Page routing ──────────────────────────────────────────────────────────────
 if "page" not in st.session_state:
-    st.session_state["page"] = "Submit Project"
+    st.session_state["page"] = "My Projects"
+
+NAV_ITEMS = (
+    "Submit Project",
+    "Risk Assessment",
+    "My Projects",
+    "System Status",
+)
+
+
+def _sidebar_health():
+    online = False
+    try:
+        online = call_api("/health", timeout=3).get("status") == "ok"
+    except Exception:
+        online = False
+    color = "#22C55E" if online else "#F87171"
+    label = "API online" if online else "API offline"
+    st.markdown(
+        f"<div class='va-status'><span style='background:{color}'></span>{label}</div>",
+        unsafe_allow_html=True,
+    )
+
+
+with st.sidebar:
+    st.markdown(
+        "<div class='va-brand-lockup'><span class='va-mark'>VA</span><span><div class='va-brand'>VentureAnalyzer</div>"
+        "<div class='va-brand-sub'>Startup intelligence workspace</div></span></div>"
+        "<div class='va-nav-label'>Workspace</div>",
+        unsafe_allow_html=True,
+    )
+    for name in NAV_ITEMS:
+        active = st.session_state["page"] == name
+        if st.button(
+            name,
+            key=f"nav_{name}",
+            type="primary" if active else "secondary",
+            use_container_width=True,
+        ):
+            st.session_state["page"] = name
+            st.rerun()
+    st.divider()
+    _sidebar_health()
 
 page = st.session_state["page"]
-
 if page == "Submit Project":
     page_submit()
 elif page == "Risk Assessment":
@@ -76,10 +70,8 @@ elif page == "My Projects":
 else:
     page_status()
 
-# ── Footer ────────────────────────────────────────────────────────────────────
 st.divider()
 st.markdown(
-    "<p style='text-align:center; color:#6c757d; font-size:0.8rem;'>"
-    "Powered by Gemini</p>",
+    "<p class='va-footer'>Powered by Gemini</p>",
     unsafe_allow_html=True,
 )

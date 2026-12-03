@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from sqlalchemy import ForeignKey, String, Text, Float, Integer, JSON
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -35,6 +36,13 @@ class Project(Base):
     competitors_status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="unknown"
     )
+
+    # Optional V2 assessment inputs. Existing projects remain valid with NULLs.
+    current_stage: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    team_size: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    team_roles_covered: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    founder_commitment: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    target_launch_months: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         server_default=func.now()
     )
@@ -47,6 +55,11 @@ class Project(Base):
     assessments: Mapped[list["ProjectAssessment"]] = relationship(
         back_populates="project",
         order_by="ProjectAssessment.created_at",
+    )
+
+    assessments_v2: Mapped[list["ProjectAssessmentV2"]] = relationship(
+        back_populates="project",
+        order_by="ProjectAssessmentV2.created_at",
     )
 
 
@@ -118,4 +131,51 @@ class ProjectAssessment(Base):
 
     project: Mapped["Project"] = relationship(
         back_populates="assessments"
+    )
+
+
+class ProjectAssessmentV2(Base):
+    """Immutable V2 assessment snapshots; V1 records remain in their own table."""
+
+    __tablename__ = "project_assessments_v2"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id"), nullable=False, index=True
+    )
+    market_analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("market_analysis.id"), nullable=False, index=True
+    )
+    result_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        server_default=func.now()
+    )
+
+    project: Mapped["Project"] = relationship(
+        back_populates="assessments_v2"
+    )
+
+
+class Milestone3AIResult(Base):
+    """Persisted recommendation and mitigation results for Milestone 3."""
+
+    __tablename__ = "milestone3_ai_results"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id"), nullable=False, index=True
+    )
+    assessment_id: Mapped[int] = mapped_column(
+        ForeignKey("project_assessments_v2.id"), nullable=False, index=True
+    )
+    recommendations_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False
+    )
+    mitigations_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        server_default=func.now()
     )

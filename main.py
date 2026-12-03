@@ -9,6 +9,7 @@ from database import check_database, configure_engine, initialize_database
 from routers.analysis import router as analysis_router
 from routers.assessments import router as assessments_router
 from routers.projects import router as projects_router
+from routers.milestone3 import router as milestone3_router
 
 load_dotenv()
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -69,3 +70,4 @@ def ready():
 app.include_router(projects_router)
 app.include_router(analysis_router)
 app.include_router(assessments_router)
+app.include_router(milestone3_router)
