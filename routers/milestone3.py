@@ -65,12 +65,16 @@ def build_assessment_data(
 ) -> dict:
     """Return the complete validated V2 result without flattening it."""
     if not isinstance(assessment.result_json, dict):
-        raise ValueError("The saved V2 assessment payload is not an object.")
+        raise ValueError(
+            "The saved V2 assessment payload is not an object."
+        )
 
     try:
         result = AssessmentV2.model_validate(assessment.result_json)
     except ValidationError as exc:
-        raise ValueError("The saved V2 assessment payload is invalid.") from exc
+        raise ValueError(
+            "The saved V2 assessment payload is invalid."
+        ) from exc
 
     data = result.model_dump(mode="json")
     data["assessment_id"] = assessment.id
@@ -119,43 +123,38 @@ def generate_project_ai_analysis(
             ),
         )
 
-    market_analysis_candidates = (
-        db.query(MarketAnalysis)
-        .filter(
-            MarketAnalysis.project_id == project_id,
-            MarketAnalysis.status == "complete",
-        )
-        .order_by(
-            MarketAnalysis.created_at.desc(),
-            MarketAnalysis.id.desc(),
-        )
-        .all()
+    # Load the market analysis linked to this V2 assessment.
+    market_analysis = db.get(
+        MarketAnalysis,
+        assessment.market_analysis_id,
     )
 
-    market_analysis = next(
-        (
-            candidate
-            for candidate in market_analysis_candidates
-            if (
-                isinstance(candidate.analysis_json, dict)
-                and candidate.analysis_json.get("schema_version") == "2.0"
-            )
-        ),
-        None,
-    )
-
-    if market_analysis is None:
+    if (
+        market_analysis is None
+        or market_analysis.project_id != project_id
+        or market_analysis.status != "complete"
+        or not isinstance(market_analysis.analysis_json, dict)
+        or market_analysis.analysis_json.get("schema_version") != "2.0"
+        or market_analysis.analysis_json.get("project_id") != project_id
+    ):
         raise HTTPException(
-            status_code=400,
+            status_code=409,
             detail=(
-                "No completed V2 market analysis found. "
-                "Generate a new V2 market analysis first."
+                "The assessment's linked V2 market analysis is unavailable "
+                "or invalid. Generate a new market analysis and V2 assessment."
             ),
         )
 
     project_data = build_project_data(project)
+
     try:
         assessment_data = build_assessment_data(assessment)
+
+        if assessment_data["project_id"] != project_id:
+            raise ValueError(
+                "The saved V2 assessment project ID does not match."
+            )
+
     except ValueError as exc:
         logger.exception(
             "Stored V2 assessment is invalid for project %d",
@@ -165,7 +164,8 @@ def generate_project_ai_analysis(
             status_code=500,
             detail="The saved V2 assessment has an invalid format.",
         ) from exc
-    market_data = market_analysis.analysis_json or {}
+
+    market_data = market_analysis.analysis_json
 
     try:
         recommendations = generate_recommendations(
@@ -199,9 +199,7 @@ def generate_project_ai_analysis(
 
         raise HTTPException(
             status_code=status_code,
-            detail=(
-                "Milestone 3 AI analysis could not be generated."
-            ),
+            detail="Milestone 3 AI analysis could not be generated.",
         ) from error
 
     saved_result = Milestone3AIResult(
@@ -254,7 +252,9 @@ def get_project_ai_analysis(
 
     saved_result = (
         db.query(Milestone3AIResult)
-        .filter(Milestone3AIResult.project_id == project_id)
+        .filter(
+            Milestone3AIResult.project_id == project_id
+        )
         .order_by(
             Milestone3AIResult.created_at.desc(),
             Milestone3AIResult.id.desc(),
@@ -272,9 +272,11 @@ def get_project_ai_analysis(
         recommendations = RecommendationResult.model_validate(
             saved_result.recommendations_json
         ).model_dump()
+
         mitigations = MitigationResult.model_validate(
             saved_result.mitigations_json
         ).model_dump()
+
     except ValidationError as exc:
         logger.exception(
             "Stored Milestone 3 result is invalid for project %d",

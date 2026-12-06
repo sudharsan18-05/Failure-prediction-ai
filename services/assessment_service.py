@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timezone
 
+from google.genai.errors import APIError
 from sqlalchemy.orm import Session
 
 from models import MarketAnalysis, Project, ProjectAssessment
@@ -87,7 +88,17 @@ def build_assessment_v2(project: Project, market_analysis: dict | None) -> Asses
     risk = calculate_risk_v2(project, market_data)
     feasibility = calculate_feasibility_v2(project, market_data)
     prediction = calculate_success_prediction(risk, feasibility)
-    swot = generate_swot_v2(project, market_data)
+    try:
+        swot = generate_swot_v2(project, market_data)
+    except APIError as exc:
+        if exc.code != 503:
+            raise
+        reason = "SWOT generation is temporarily unavailable (Gemini returned 503); the deterministic assessment is available without SWOT."
+        swot = {
+            "status": "unavailable",
+            "strengths": [], "weaknesses": [], "opportunities": [], "threats": [],
+            "limitation": reason,
+        }
     missing = list(dict.fromkeys(
         item for category in risk.categories.values() for item in category.missing_information
     ))
@@ -108,6 +119,7 @@ def build_assessment_v2(project: Project, market_analysis: dict | None) -> Asses
         swot_analysis=swot,
         missing_information=missing,
         assumptions=assumptions,
+        limitations=list(dict.fromkeys(market.quality_metadata.research_limitations + ([swot["limitation"]] if swot.get("status") == "unavailable" else []))),
         assessment_metadata=AssessmentMetadata(
             market_analysis_schema_version=market.schema_version,
             evidence_coverage=coverage,

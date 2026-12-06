@@ -198,7 +198,7 @@ class MarketAnalysisV2(BaseModel):
     project_id: int
     generated_at: datetime
     model: str
-    research_status: Literal["complete", "partial", "unavailable"]
+    research_status: Literal["complete", "partial", "unavailable", "ungrounded"]
     market_analysis: MarketAnalysisBlock
     competitor_analysis: CompetitorAnalysisV2
     domain_signals: DomainSignals
@@ -301,4 +301,5 @@ class AssessmentV2(BaseModel):
     swot_analysis: dict
     missing_information: list[str]
     assumptions: list[str]
+    limitations: list[str] = Field(default_factory=list)
     assessment_metadata: AssessmentMetadata

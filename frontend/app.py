@@ -5,6 +5,7 @@ from frontend.views.projects import page_projects
 from frontend.views.risk import page_risk
 from frontend.views.status import page_status
 from frontend.views.submit import page_submit
+from frontend.views.strategy import page_strategy
 
 st.set_page_config(
     page_title="VentureAnalyzer",
@@ -23,6 +24,7 @@ NAV_ITEMS = (
     "Risk Assessment",
     "My Projects",
     "System Status",
+    "Recommendations",
 )
 
 
@@ -67,6 +69,8 @@ elif page == "Risk Assessment":
     page_risk()
 elif page == "My Projects":
     page_projects()
+elif page == "Recommendations":
+    page_strategy()
 else:
     page_status()
 

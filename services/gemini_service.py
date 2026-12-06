@@ -66,6 +66,12 @@ def _create_client(timeout_ms: int) -> genai.Client:
         http_options=types.HttpOptions(
             timeout=timeout_ms,
             api_version="v1beta",
+            retry_options=types.HttpRetryOptions(
+                attempts=3,
+                initial_delay=0.5,
+                max_delay=2.0,
+                http_status_codes=[503],
+            ),
         ),
     )
 
@@ -249,6 +255,30 @@ def extract_grounding_sources(response: Any) -> tuple[list[dict[str, Any]], list
                     dict.fromkeys(part for part in (prior, *excerpts[index]) if part)
                 )[:1200]
     return sources, list(dict.fromkeys(queries))
+
+
+def research_question(question: str, project_context: dict[str, Any]) -> str:
+    """Answer a question from supplied project context without external research."""
+    project = {key: project_context.get(key) for key in (
+        "industry", "geographic_scope", "location", "target_customers", "project_name",
+    ) if project_context.get(key)}
+    query = f"{question}\nProject context: {json.dumps(project, ensure_ascii=False)}"
+    try:
+        response = get_client().models.generate_content(
+            model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+            contents=("Answer using only the supplied project context and general reasoning. "
+                      "Do not claim external verification, invent citations, URLs, or sources. " + query),
+        )
+        answer = getattr(response, "text", None)
+        if not isinstance(answer, str) or not answer.strip():
+            raise ValueError("Gemini returned an empty research answer.")
+        return answer.strip()
+    except APIError:
+        logger.exception("Gemini research question request failed")
+        raise
+    except Exception as exc:
+        logger.exception("Gemini research question failed")
+        raise RuntimeError("Gemini research question failed.") from exc
 
 
 def _has_source_evidence(source_ids: list[str] | None, sources: list[dict[str, Any]]) -> bool:
@@ -524,30 +554,10 @@ def _sanitize_unsupported_numbers(raw: dict[str, Any], sources: list[dict[str, A
     return list(dict.fromkeys(limitations))
 
 
-def _unavailable_market_analysis(project_id: int, model_name: str, reason: str) -> MarketAnalysisV2:
-    return MarketAnalysisV2(
-        project_id=project_id,
-        generated_at=datetime.now(timezone.utc),
-        model=model_name,
-        research_status="unavailable",
-        market_analysis=MarketAnalysisBlock(),
-        competitor_analysis=CompetitorAnalysisV2(
-            status="unavailable", status_reason=reason,
-            differentiation_assessment=DifferentiationAssessment(rationale=reason),
-        ),
-        domain_signals=DomainSignals(),
-        quality_metadata=QualityMetadata(
-            research_limitations=[reason],
-            missing_information=["Market research evidence"],
-        ),
-    )
-
-
 def generate_market_analysis_v2(project: Any, project_id: int) -> MarketAnalysisV2:
-    """Retrieve grounded web evidence, then extract a versioned analysis from it."""
-    client = get_research_client()
+    """Summarize project inputs without claiming externally verified research."""
+    client = get_client()
     model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    queries = build_research_queries(project)
     project_data = project.model_dump() if hasattr(project, "model_dump") else {
         name: getattr(project, name, None) for name in (
             "project_name", "project_type", "description", "problem_being_solved",
@@ -558,109 +568,55 @@ def generate_market_analysis_v2(project: Any, project_id: int) -> MarketAnalysis
             "target_launch_months",
         )
     }
-    try:
-        retrieval = client.models.generate_content(
-            model=model_name,
-            contents="Research these market questions using Google Search. Return concise evidence for each, with citations. Queries:\n" + "\n".join(queries),
-            config=types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())]),
-        )
-        sources, retrieved_queries = extract_grounding_sources(retrieval)
-    except (TimeoutError, APIError) as exc:
-        if _is_timeout_exception(exc) or _is_timeout_api_error(exc):
-            logger.exception("Market research retrieval timed out")
-            raise TimeoutError("Gemini market research timed out.") from exc
-        logger.warning("Market research retrieval failed: %s", exc)
-        return _unavailable_market_analysis(project_id, model_name, "Google Search grounding failed or returned no retrievable metadata.")
-    except Exception as exc:
-        if _is_timeout_exception(exc):
-            logger.exception("Market research retrieval timed out")
-            raise TimeoutError("Gemini market research timed out.") from exc
-        logger.warning("Market research retrieval unavailable: %s", exc)
-        return _unavailable_market_analysis(project_id, model_name, "Google Search grounding failed or returned no retrievable metadata.")
-    if not sources:
-        return _unavailable_market_analysis(project_id, model_name, "Google Search returned no source metadata; no sourced market claims were produced.")
+    submitted_competitors = project_data.get("known_competitors") or []
+    if isinstance(submitted_competitors, str):
+        submitted_competitors = [name.strip() for name in submitted_competitors.split(",") if name.strip()]
+    prompt = f"""Create a concise, useful qualitative project analysis using only the supplied project data.
+Do not use or imply external research. Treat every statement as user-provided or AI-generated and unverified.
+Do not invent market facts, figures, dates, trends, competitors, sources, citations, or evidence confidence.
+Return JSON with only these fields: market_summary, target_market_description, assumptions, missing_information.
+The two descriptions may synthesize the submitted problem, solution, customers, geography, and business model.
+List uncertainties and assumptions explicitly. Return empty strings/lists when inputs do not support a statement.
 
-    extraction_prompt = f"""
-Extract MarketAnalysisV2 JSON using only the project facts and retrieved research below.
-Project facts are user-provided. Research is usable only with the listed source IDs.
-Do not invent values, dates, competitors, URLs, or source IDs. Keep unsupported TAM/SAM/SOM,
-CAGR, yearly values, competitor metrics, saturation and differentiation unknown/null. Never
-derive SAM or SOM from TAM. Include only retrieved years; mark historical versus forecast.
-Every researched competitor and every numeric estimate must cite supporting source IDs.
-Saturation classifications must be supported by the cited competitor findings; differentiation must cite its source IDs.
-Every source_verified or estimated opportunity, challenge, comparison, competitor-position claim, and domain signal must cite source IDs that support that specific claim. Do not cite a source only to satisfy validation. If no retrieved evidence supports a qualitative finding, mark it insufficient_information or unknown and explain the limitation.
-Do not put externally researched claims in the market summary or target-market description unless they also appear in the source-referenced findings; omit unsupported claims from those summaries.
-Only classify saturation when retrieved evidence explicitly describes market-wide competitor
-density (few competitors=low, some established competitors=moderate, many established competitors=high,
-crowded/commoditized market=oversaturated); otherwise use unknown. Only classify differentiation
-when project solution attributes can be compared with sourced competitor attributes; otherwise unknown.
-Keep submitted competitor names only in user_provided_competitors; a submitted name belongs
-in competitors only if independently supported by retrieved source records. Classify
-opportunities/challenges/signals cautiously and cite source IDs. Preserve missing
-information, assumptions and limitations. Set confidence qualitatively, not numerically.
-For competitor status, use unavailable/insufficient when retrieval does not support findings.
-Return the JSON object for the fields: market_analysis, competitor_analysis, domain_signals,
-quality_metadata. Do not include top-level metadata; the application adds it.
-
-Project facts: {json.dumps(project_data, ensure_ascii=False)}
-Research queries actually used: {json.dumps(retrieved_queries, ensure_ascii=False)}
-Retrieved source records: {json.dumps(sources, ensure_ascii=False)}
-Retrieved evidence text: {getattr(retrieval, 'text', None) or ''}
-"""
+Project data: {json.dumps(project_data, ensure_ascii=False)}"""
     try:
-        extraction = client.models.generate_content(
+        response = client.models.generate_content(
             model=model_name,
-            contents=extraction_prompt,
+            contents=prompt,
             config=types.GenerateContentConfig(response_mime_type="application/json"),
         )
-        if not extraction.text:
-            raise ValueError("Gemini returned an empty structured analysis")
-        raw = json.loads(extraction.text)
-        _validate_raw_source_references(raw, sources)
-        qualitative_limitations = _sanitize_unsupported_qualitative(raw, sources)
-        market_block = raw.get("market_analysis") or {}
-        sizes = market_block.get("market_size") or {}
-        for key in ("tam", "sam", "som"):
-            if sizes.get(key) is not None:
-                sizes[key] = normalize_market_estimate(sizes[key], sources).model_dump(mode="json")
-        market_block["market_size"] = sizes
-        raw["market_analysis"] = market_block
-        numeric_limitations = _sanitize_unsupported_numbers(raw, sources)
+        if not response.text:
+            raise ValueError("Gemini returned an empty project analysis")
+        raw = json.loads(response.text)
+        summary = str(raw.get("market_summary") or "").strip()
+        target = str(raw.get("target_market_description") or "").strip()
+        limitations = ["AI-generated from submitted project information; not externally researched or independently verified."]
         payload = {
-            "schema_version": "2.0",
-            "project_id": project_id,
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "model": model_name,
-            "research_status": "partial",
-            **raw,
+            "schema_version": "2.0", "project_id": project_id,
+            "generated_at": datetime.now(timezone.utc).isoformat(), "model": model_name,
+            "research_status": "ungrounded",
+            "market_analysis": {
+                "summary": summary, "target_market_description": target,
+                "market_size": {"tam": None, "sam": None, "som": None, "cagr_pct": None,
+                                "cagr_period": None, "cagr_source_ids": []},
+                "growth_trends": {"trend_direction": "unknown", "yearly_series": [], "summary": ""},
+                "opportunities": [], "challenges": [], "data_date_range": {"start_year": None, "end_year": None},
+            },
+            "competitor_analysis": {"status": "unavailable", "status_reason": "Competitors were not externally researched or verified.",
+                                    "saturation_level": "unknown", "competitors": [], "comparisons": [],
+                                    "differentiation_assessment": {"level": "unknown", "rationale": "Insufficient external evidence.", "source_ids": [], "evidence_status": "insufficient_information"},
+                                    "user_provided_competitors": submitted_competitors},
+            "domain_signals": {},
+            "quality_metadata": {"overall_confidence_level": "unknown", "evidence_coverage": "unknown",
+                                 "missing_information": list(dict.fromkeys((raw.get("missing_information") or []) + [
+                                     "Externally verified market size and growth", "Verified competitor landscape",
+                                     "Source-backed opportunities, challenges, and domain signals"])),
+                                 "assumptions": raw.get("assumptions") or [], "research_limitations": limitations, "sources": []},
         }
-        submitted_competitors = project_data.get("known_competitors") or []
-        if isinstance(submitted_competitors, str):
-            submitted_competitors = [name.strip() for name in submitted_competitors.split(",") if name.strip()]
-        payload.setdefault("competitor_analysis", {})["user_provided_competitors"] = submitted_competitors
-        quality = payload.setdefault("quality_metadata", {})
-        quality["sources"] = sources
-        quality["evidence_coverage"] = "low"
-        quality["overall_confidence_level"] = "unknown"
-        quality["missing_information"] = list(quality.get("missing_information") or [])
-        quality["assumptions"] = list(quality.get("assumptions") or [])
-        quality["research_limitations"] = list(quality.get("research_limitations") or [])
-        quality["research_limitations"].append("USD conversion is only available for USD inputs; no FX provider is configured.")
-        quality["research_limitations"].extend(qualitative_limitations + numeric_limitations)
-        validated = MarketAnalysisV2.model_validate(payload)
-        research_status, evidence_coverage, uncovered_sections = _research_coverage(validated)
-        validated_payload = validated.model_dump(mode="python")
-        validated_payload["research_status"] = research_status
-        validated_payload["quality_metadata"]["evidence_coverage"] = evidence_coverage
-        if uncovered_sections:
-            validated_payload["quality_metadata"]["missing_information"] = list(dict.fromkeys(
-                validated_payload["quality_metadata"]["missing_information"] +
-                [f"Sourced evidence for {section}" for section in uncovered_sections]
-            ))
-            validated_payload["quality_metadata"]["research_limitations"].append(
-                "Research status reflects source-linked evidence coverage across required sections; uncovered sections are listed in missing_information."
-            )
-        return MarketAnalysisV2.model_validate(validated_payload)
+        result = MarketAnalysisV2.model_validate(payload)
+        result.market_analysis.summary = ("AI-generated, unverified: " + summary) if summary else ""
+        result.market_analysis.target_market_description = ("AI-generated, unverified: " + target) if target else ""
+        return result
     except Exception as exc:
         if _is_timeout_exception(exc) or _is_timeout_api_error(exc):
             raise TimeoutError("Gemini analysis timed out.") from exc

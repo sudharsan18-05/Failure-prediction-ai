@@ -13,7 +13,8 @@ This guide describes the V2 AI services and the integration contract used by Mil
 ### `services/gemini_service.py`
 
 - `generate_market_analysis_v2(project, project_id)` receives project information and returns validated MarketAnalysisV2.
-- Builds research queries, calls Gemini with Google Search grounding, captures source metadata, then asks Gemini to extract structured results.
+- Uses ordinary Gemini generation to create a qualitative summary from submitted project information and marks the result `ungrounded`.
+- Unsupported market figures, sources, external research, and evidence confidence remain null, unknown, or empty; submitted competitors remain separate from verified competitors.
 - Unsupported market figures are nulled; non-USD values are not converted because no FX provider is configured.
 
 ### `services/feasibility.py`
@@ -27,6 +28,7 @@ This guide describes the V2 AI services and the integration contract used by Mil
 - `generate_swot_v2(project, market_analysis)` asks Gemini for four evidence-referenced SWOT quadrants.
 - Checks each quadrant has 3–5 nonblank points and validates evidence statuses and source IDs.
 - Also retains the legacy V1 SWOT function used by the current assessment API.
+- Both SWOT paths use ordinary Gemini generation; ungrounded content must not be represented as externally verified.
 
 ### `services/assessment_service.py`
 
@@ -42,8 +44,8 @@ This guide describes the V2 AI services and the integration contract used by Mil
 
 ### `tests/test_ai_integration_v2.py`
 
-- Mocks Gemini/Search responses and checks grounding metadata, source validation, null market estimates, scoring, missing inputs, and V2 SWOT references.
-- These tests do not verify live Gemini/Search or end-to-end API behavior.
+- Mocks Gemini responses and checks source validation, ungrounded MarketAnalysisV2 output, scoring, missing inputs, and V2 SWOT references.
+- These tests do not verify live Gemini API access or end-to-end API behavior.
 
 ### `tests/test_assessment_workflow.py`
 
@@ -54,13 +56,13 @@ This guide describes the V2 AI services and the integration contract used by Mil
 
 ### Milestone 1 — Market Analysis
 
-The analysis POST currently calls the Gemini service. It uses project information to construct Google Search grounding queries, captures grounding sources, and asks Gemini to structure findings as MarketAnalysisV2. Internal Pydantic validation checks the output and its evidence references. Unsupported numerical market values remain null. The existing route saves the complete JSON in `MarketAnalysis.analysis_json` and its GET returns the latest stored JSON.
+The analysis POST calls ordinary Gemini generation with project information and validates a qualitative MarketAnalysisV2 summary. It marks the result `ungrounded`, carries an explicit unverified limitation, and leaves unsupported figures, sources, competitors, and research confidence unavailable. The existing route saves the complete JSON in `MarketAnalysis.analysis_json` and its GET returns the latest stored JSON.
 
-Research is labelled complete only when source-linked evidence covers market size, growth, opportunities, challenges, competitor analysis, and all four domain signals. Unsupported values remain unknown/null and uncovered sections are reported. Source IDs are checked against the result's source registry; source-linked excerpts are used when measuring section coverage. The search-grounded researcher uses a separate client and timeout (`GEMINI_RESEARCH_TIMEOUT_MS`, default 60 seconds); normal Gemini calls retain the shorter default timeout.
+The Research Agent first uses relevant source-backed MarketAnalysisV2 evidence and preserves valid source references. If evidence is insufficient, it uses ordinary Gemini generation and returns `ungrounded`, with no source IDs or citations and a clear unverified limitation. Ungrounded output is not treated as external evidence. Market-derived assessment scores require source-backed evidence; unsupported dimensions remain unknown or unscored. Recommendations, mitigations, and SWOT use ordinary Gemini generation, while Finance and What-If remain deterministic.
 
 ### Milestone 2 — Assessment
 
-The V2 builder accepts project data and MarketAnalysisV2 JSON supplied by the backend. It calculates risk and feasibility deterministically, calculates a success index only when both aggregates meet coverage requirements, and asks Gemini for validated SWOT points. Missing fields and insufficient evidence remain missing or null.
+The V2 builder accepts project data and MarketAnalysisV2 JSON supplied by the backend. It calculates risk and feasibility deterministically, calculates a success index only when both aggregates meet coverage requirements, and asks Gemini for validated SWOT points using ordinary generation. Ungrounded MarketAnalysisV2 summaries are not treated as verified evidence. Missing fields and insufficient evidence remain missing or null.
 
 The V2 assessment API is connected through `POST /v2/projects/{project_id}/assessment` and `GET /v2/projects/{project_id}/assessment`. It stores immutable `AssessmentV2` snapshots in `project_assessments_v2`. The V1 POST/GET API remains available for existing records.
 
@@ -108,10 +110,10 @@ Perfect scoring accuracy, polished UI, extra infrastructure, and architectural r
 
 | Area | Owner | Status |
 |---|---|---|
-| AI integration | Me | Market research coverage and qualitative source validation are implemented. Verify live Gemini/Search and review citation relevance with real results. |
+| AI integration | Me | MarketAnalysisV2 and Research fallback use ordinary Gemini generation; source-backed Research answers preserve their citations. Live Gemini API access is not covered by mocked tests. |
 | Backend/API | Backend teammate | Add the five Project fields, shared V2 schemas, and connect V2 analysis and assessment POST/GET workflows. |
 | Database | Backend teammate | Migrate Project fields and persist/retrieve complete versioned MarketAnalysisV2 and AssessmentV2 while retaining V1 records. |
 | Frontend | Frontend teammate | Add the five inputs and display saved V2 analysis/assessment, including null and partial results. |
-| Full integration testing | Team | Test project submission through saved-result retrieval, including basic failure and missing-input cases; run a live Gemini/Search check. |
+| Full integration testing | Team | Test project submission through saved-result retrieval, including basic failure and missing-input cases. Mocked tests do not verify live Gemini API access. |
 
 The V2 AI and backend path is connected. Milestone 3 now consumes the latest V2 assessment and passes the complete category-level scores, statuses, evidence references, and missing information into recommendation and mitigation generation. Frontend V2 rendering and full live end-to-end verification remain team integration work.

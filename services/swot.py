@@ -2,6 +2,8 @@ import json
 import os
 from typing import Any
 
+from google.genai.errors import APIError
+
 from schemas import SWOTAnalysis
 from services.gemini_service import get_client
 
@@ -117,7 +119,12 @@ def generate_swot_v2(project, market_analysis: dict) -> dict:
 Return JSON with strengths, weaknesses, opportunities and threats arrays, each 3–5 items.
 Each item has text, evidence_refs (source IDs only), and evidence_status
 (user_provided, source_verified, estimate, assumption, insufficient_information).
-Use only project facts and the stored MarketAnalysis below. Do not invent facts or
+Use user_provided only for observations explicitly present in submitted project fields.
+Use assumption for clearly labeled reasoning that is not a verified fact. Use
+insufficient_information when neither supplied facts nor registered evidence support a point.
+Only use source_verified when evidence_refs contains at least one listed source ID
+that supports that exact point. Never guess, copy, or invent a source ID. Estimates
+also require source references. Use only project facts and the stored MarketAnalysis below. Do not invent facts or
 competitors. When competitor status is insufficient, do not make competitor claims.
 Use MarketAnalysis confidence, sources, assumptions and missing information as limits.
 Every source_verified point must cite one or more listed source IDs. Do not pad a
@@ -134,7 +141,7 @@ MarketAnalysis: {json.dumps(market_context, ensure_ascii=False)}
         if not response.text:
             raise ValueError("Gemini returned an empty response")
         result = json.loads(response.text)
-        valid_ids = {item.get("source_id") for item in (market_context or {}).get("quality_metadata", {}).get("sources", [])}
+        valid_ids = {item.get("source_id") for item in (market_context or {}).get("quality_metadata", {}).get("sources", []) if item.get("source_id")}
         for quadrant in _QUADRANTS:
             points = result.get(quadrant)
             if not isinstance(points, list) or not 3 <= len(points) <= 5:
@@ -148,7 +155,15 @@ MarketAnalysis: {json.dumps(market_context, ensure_ascii=False)}
                 if not isinstance(refs, list) or any(ref not in valid_ids for ref in refs):
                     raise ValueError(f"{quadrant} contains an unknown evidence reference")
                 if point["evidence_status"] == "source_verified" and not refs:
-                    raise ValueError(f"{quadrant} source-verified point has no evidence reference")
+                    point["evidence_status"] = "insufficient_information"
+                    point["evidence_refs"] = []
+                    point["text"] = f"Insufficient supporting evidence: {point['text']}"
+                if point["evidence_status"] == "estimate" and not refs:
+                    point["evidence_status"] = "insufficient_information"
+                    point["evidence_refs"] = []
+                    point["text"] = f"Insufficient supporting evidence: {point['text']}"
         return result
+    except APIError:
+        raise
     except Exception as exc:
         raise RuntimeError(f"SWOT generation failed: {exc}") from exc

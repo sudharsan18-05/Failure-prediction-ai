@@ -87,6 +87,39 @@ def page_submit():
             else None
         )
 
+        st.markdown("**Assessment inputs**")
+        stage_col, commitment_col = st.columns(2)
+        with stage_col:
+            current_stage = st.selectbox(
+                "Current stage",
+                ["Not known yet", "Idea", "Prototype", "MVP", "Live", "Revenue"],
+            )
+        with commitment_col:
+            founder_commitment = st.selectbox(
+                "Founder commitment",
+                ["Not known yet", "Full-time", "Part-time", "Student"],
+            )
+        team_col, launch_col = st.columns(2)
+        with team_col:
+            team_size_status = st.selectbox("Team size", ["Not known yet", "Enter team size"])
+            team_size = (
+                st.number_input("Number of team members", min_value=1, step=1)
+                if team_size_status == "Enter team size"
+                else None
+            )
+        with launch_col:
+            launch_status = st.selectbox("Target launch", ["Not known yet", "Enter months"])
+            target_launch_months = (
+                st.number_input("Months until launch", min_value=1, step=1)
+                if launch_status == "Enter months"
+                else None
+            )
+        team_roles_covered = st.multiselect(
+            "Team roles currently covered",
+            ["Engineering", "Domain", "Sales/Marketing", "Operations"],
+            help="Optional inputs used by Assessment V2 scoring.",
+        )
+
     with st.container(border=True):
         st.subheader("Section 4 — Competitors")
         competitor_choice = st.selectbox(
@@ -147,6 +180,11 @@ def page_submit():
         "budget_currency": currency, "budget_status": budget_status,
         "runway_months": int(runway_months) if runway_months is not None else None,
         "runway_status": runway_status, "known_competitors": known_competitors,
+        "current_stage": None if current_stage == UNKNOWN else current_stage,
+        "team_size": int(team_size) if team_size is not None else None,
+        "team_roles_covered": team_roles_covered or None,
+        "founder_commitment": None if founder_commitment == UNKNOWN else founder_commitment,
+        "target_launch_months": int(target_launch_months) if target_launch_months is not None else None,
         "competitors_status": (
             "unknown" if competitor_choice == UNKNOWN
             else "none" if competitor_choice == "No known competitors"

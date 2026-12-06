@@ -238,6 +238,7 @@ def status_badge(status: str) -> str:
         "complete": "#15803D",
         "partial": "#D97706",
         "insufficient": "#6B7280",
+        "unavailable": "#6B7280",
         "pending": "#4F46E5",
         "failed": "#DC2626",
     }
@@ -312,8 +313,176 @@ def _confidence_counts(analysis, market, competition):
     return labels, values
 
 
+def _source_registry(analysis):
+    return {
+        item.get("source_id"): item
+        for item in (analysis.get("quality_metadata") or {}).get("sources", [])
+        if isinstance(item, dict) and item.get("source_id")
+    }
+
+
+def _source_links(source_ids, sources):
+    links = []
+    for source_id in source_ids or []:
+        source = sources.get(source_id) or {}
+        url = source.get("url")
+        title = source.get("title") or source_id
+        if _valid_url(str(url)):
+            links.append(f"[{html.escape(str(title))}]({html.escape(str(url))})")
+        else:
+            links.append(html.escape(str(source_id)))
+    return ", ".join(links)
+
+
+def _render_v2_finding(finding, sources):
+    if not isinstance(finding, dict):
+        st.write(finding)
+        return
+    title = finding.get("title") or "Finding"
+    st.markdown(f"**{html.escape(str(title))}**")
+    if finding.get("description"):
+        st.write(finding["description"])
+    metadata = []
+    if finding.get("evidence_status"):
+        metadata.append(f"Evidence: {finding['evidence_status']}")
+    if finding.get("confidence_level"):
+        metadata.append(f"Confidence: {finding['confidence_level']}")
+    if metadata:
+        st.caption(" · ".join(metadata))
+    if finding.get("source_ids"):
+        st.markdown(f"Sources: {_source_links(finding['source_ids'], sources)}")
+    for limitation in finding.get("limitations") or []:
+        st.caption(f"Limitation: {limitation}")
+
+
+def _show_analysis_v2(analysis: dict, project_name=None, analysis_status="complete"):
+    market = analysis.get("market_analysis") or {}
+    competition = analysis.get("competitor_analysis") or {}
+    quality = analysis.get("quality_metadata") or {}
+    sources = _source_registry(analysis)
+    title = project_name or f"Project #{analysis.get('project_id', '')}".strip()
+
+    st.markdown(f"<h2 class='va-result-title'>{html.escape(title)}</h2>", unsafe_allow_html=True)
+    status_col, research_col, confidence_col = st.columns(3)
+    with status_col:
+        with st.container(border=True):
+            st.caption("Analysis status")
+            st.markdown(status_badge(analysis_status), unsafe_allow_html=True)
+    with research_col:
+        with st.container(border=True):
+            st.caption("Research")
+            st.markdown(status_badge(analysis.get("research_status")), unsafe_allow_html=True)
+    with confidence_col:
+        with st.container(border=True):
+            st.caption("Evidence confidence")
+            st.markdown(confidence_badge(quality.get("overall_confidence_level")), unsafe_allow_html=True)
+
+    if market.get("summary"):
+        with st.container(border=True):
+            st.subheader("Executive Summary")
+            st.write(market["summary"])
+
+    left, right = st.columns([1.15, 0.85])
+    with left:
+        st.header("Market Analysis")
+        if market.get("target_market_description"):
+            st.subheader("Target Customers")
+            st.write(market["target_market_description"])
+
+        market_size = market.get("market_size") or {}
+        estimates = [(key.upper(), market_size.get(key)) for key in ("tam", "sam", "som")]
+        if any(value for _, value in estimates) or market_size.get("cagr_pct") is not None:
+            st.subheader("Market Size")
+            cols = st.columns(3)
+            for col, (label, estimate) in zip(cols, estimates):
+                with col:
+                    if estimate:
+                        value = estimate.get("value_usd") or estimate.get("value")
+                        currency = "USD" if estimate.get("value_usd") is not None else estimate.get("currency") or ""
+                        st.markdown(f"<div class='va-stat'><div class='va-stat-label'>{label}</div><div class='va-stat-value'>{html.escape(str(value)) if value is not None else 'N/A'} {html.escape(str(currency))}</div></div>", unsafe_allow_html=True)
+                        if estimate.get("source_ids"):
+                            st.caption(f"Sources: {_source_links(estimate['source_ids'], sources)}")
+                    else:
+                        st.markdown(f"<div class='va-stat'><div class='va-stat-label'>{label}</div><div class='va-stat-value'>N/A</div></div>", unsafe_allow_html=True)
+            if market_size.get("cagr_pct") is not None:
+                st.caption(f"CAGR: {market_size['cagr_pct']}% {market_size.get('cagr_period') or ''}")
+
+        trends = market.get("growth_trends") or {}
+        if trends.get("summary") or trends.get("yearly_series"):
+            st.subheader("Growth Trends")
+            if trends.get("summary"):
+                st.write(trends["summary"])
+            observations = trends.get("yearly_series") or []
+            if observations:
+                st.dataframe(observations, use_container_width=True, hide_index=True)
+
+        for key, heading in (("opportunities", "Growth Opportunities"), ("challenges", "Market Challenges")):
+            findings = market.get(key) or []
+            if findings:
+                st.subheader(heading)
+                for finding in findings:
+                    with st.container(border=True):
+                        _render_v2_finding(finding, sources)
+
+        domains = analysis.get("domain_signals") or {}
+        if domains:
+            st.subheader("Domain Signals")
+            rows = [{"Signal": _label(name), "Level": (value or {}).get("level", "unknown"), "Rationale": (value or {}).get("rationale", "")} for name, value in domains.items()]
+            st.dataframe(rows, use_container_width=True, hide_index=True)
+
+    with right:
+        st.header("Competitor Analysis")
+        st.markdown(status_badge(competition.get("status")), unsafe_allow_html=True)
+        if competition.get("status_reason"):
+            st.write(competition["status_reason"])
+        if competition.get("saturation_level"):
+            st.caption(f"Saturation: {competition['saturation_level']}")
+        for competitor in competition.get("competitors") or []:
+            with st.container(border=True):
+                st.markdown(f"**{html.escape(str(competitor.get('name') or 'Competitor'))}**")
+                for key in ("competitor_type", "product_or_service", "positioning", "key_advantage", "key_gap", "market_position_description"):
+                    if competitor.get(key):
+                        st.markdown(f"**{_label(key)}:** {competitor[key]}")
+                if competitor.get("source_ids"):
+                    st.markdown(f"Sources: {_source_links(competitor['source_ids'], sources)}")
+        diff = competition.get("differentiation_assessment") or {}
+        if diff:
+            st.subheader("Differentiation")
+            st.write(diff.get("rationale") or "No differentiation rationale returned.")
+            st.caption(f"Level: {diff.get('level', 'unknown')}")
+
+    st.divider()
+    missing = list(dict.fromkeys((quality.get("missing_information") or []) + (analysis.get("missing_information") or [])))
+    assumptions = list(dict.fromkeys((quality.get("assumptions") or []) + (analysis.get("assumptions") or [])))
+    missing_col, assumptions_col = st.columns(2)
+    with missing_col:
+        with st.container(border=True):
+            st.subheader("Information Needed")
+            _render_list(missing or ["None identified"])
+    with assumptions_col:
+        with st.container(border=True):
+            st.subheader("Assumptions & Limitations")
+            _render_list(assumptions or ["None identified"])
+            for limitation in quality.get("research_limitations") or []:
+                st.caption(limitation)
+
+    if sources:
+        st.subheader("Sources & Evidence")
+        for source_id, source in sources.items():
+            url = source.get("url")
+            if _valid_url(str(url)):
+                st.markdown(f"- [{html.escape(str(source.get('title') or source_id))}]({html.escape(str(url))})")
+            else:
+                st.markdown(f"- {html.escape(str(source.get('title') or source_id))}")
+
+    with st.expander("Developer: Raw Analysis JSON", expanded=False):
+        st.json(analysis)
+
+
 def show_analysis(analysis: dict, project_name=None, analysis_status="complete"):
     analysis = analysis if isinstance(analysis, dict) else {}
+    if analysis.get("schema_version") == "2.0" and "quality_metadata" in analysis:
+        return _show_analysis_v2(analysis, project_name, analysis_status)
     market = analysis.get("market_analysis") or {}
     competition = analysis.get("competitor_analysis") or {}
     sources = []

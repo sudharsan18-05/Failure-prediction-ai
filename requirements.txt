@@ -9,3 +9,4 @@ pydantic-settings
 streamlit
 pytest
 httpx
+langgraph>=0.2

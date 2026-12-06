@@ -186,6 +186,7 @@ def analyse_market(
             "complete": "Market analysis completed",
             "partial": "Market analysis saved with partial research",
             "unavailable": "Market analysis saved, but research is unavailable",
+            "ungrounded": "Market analysis saved; AI-generated project summary is unverified",
         }[validated.research_status],
         "project_id": project_id,
         "analysis": result,
