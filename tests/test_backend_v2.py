@@ -354,3 +354,34 @@ def test_v2_get_rejects_corrupt_saved_payload(setup):
 
     response = client.get(f"/v2/projects/{pid}/assessment")
     assert response.status_code == 500
+
+
+def test_assessment_report_download_contains_saved_v2_result(
+    setup, monkeypatch
+):
+    client, session, pid, _, _, _ = prepare_generation(setup, monkeypatch)
+    project = session.get(Project, pid)
+    project.project_name = "<script>unsafe</script> Venture"
+    project.description = "A project description for the report."
+    session.commit()
+
+    created = client.post(f"/v2/projects/{pid}/assessment")
+    assert created.status_code == 200
+    monkeypatch.setattr(assessments, "_optional_ml_risk", lambda *_: None)
+
+    response = client.get(f"/projects/{pid}/assessment-report")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/pdf")
+    assert f"attachment; filename=\"ventureanalyzer-assessment-{pid}.pdf\"" in response.headers["content-disposition"]
+    assert response.content.startswith(b"%PDF-")
+    assert response.content.rstrip().endswith(b"%%EOF")
+
+
+def test_assessment_report_requires_a_saved_v2_assessment(setup):
+    client, _, pid = setup
+
+    response = client.get(f"/projects/{pid}/assessment-report")
+
+    assert response.status_code == 404
+    assert "Generate an Assessment V2" in response.json()["detail"]

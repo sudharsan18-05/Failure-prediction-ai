@@ -1,6 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from google.genai.errors import APIError
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import (
     MarketAnalysis,
+    Milestone3AIResult,
     Project,
     ProjectAssessment,
     ProjectAssessmentV2,
@@ -18,12 +20,14 @@ from schemas import (
     AssessmentResponseV2,
     AssessmentResult,
 )
+from schemas_recommendations import MitigationResult, RecommendationResult
 from services.ai_models import AssessmentV2
 from services.assessment_service import (
     MarketAnalysisPrerequisiteError,
     build_assessment_v2,
     create_assessment as build_assessment_v1,
 )
+from services.assessment_report import build_assessment_report
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Milestone 2"])
@@ -39,6 +43,26 @@ def require_project(project_id: int, db: Session) -> Project:
         )
 
     return project
+
+
+def _optional_ml_risk(project: Project, project_id: int):
+    """Return the optional ML estimate without making ML a startup dependency."""
+    try:
+        from services.ml_service import predict_project_risk
+
+        return predict_project_risk(project)
+    except (FileNotFoundError, ModuleNotFoundError, ImportError):
+        logger.info(
+            "ML model or dependencies unavailable while generating report for project %d",
+            project_id,
+        )
+        return None
+    except Exception:
+        logger.exception(
+            "ML risk estimate failed while generating report for project %d",
+            project_id,
+        )
+        return None
 
 
 # V1: preserve the existing API and response format.
@@ -342,3 +366,84 @@ def get_assessment_v2(
             status_code=500,
             detail="The saved V2 assessment has an invalid format.",
         ) from exc
+
+
+@router.get(
+    "/projects/{project_id}/assessment-report",
+    response_class=Response,
+    tags=["Milestone 4 Reports"],
+)
+def download_assessment_report(
+    project_id: int,
+    db: Session = Depends(get_db),
+):
+    """Build a downloadable report from saved outputs without calling Gemini."""
+    project = require_project(project_id, db)
+    assessment = (
+        db.query(ProjectAssessmentV2)
+        .filter(ProjectAssessmentV2.project_id == project_id)
+        .order_by(ProjectAssessmentV2.created_at.desc(), ProjectAssessmentV2.id.desc())
+        .first()
+    )
+    if assessment is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Generate an Assessment V2 before downloading the report.",
+        )
+
+    try:
+        result = AssessmentV2.model_validate(assessment.result_json)
+        if result.project_id != project_id:
+            raise ValueError("Assessment project ID does not match")
+    except (ValidationError, ValueError) as exc:
+        logger.exception("Invalid assessment for report, project %d", project_id)
+        raise HTTPException(status_code=500, detail="Saved assessment is invalid.") from exc
+
+    market_record = db.get(MarketAnalysis, assessment.market_analysis_id)
+    market_data = (
+        market_record.analysis_json
+        if market_record is not None and market_record.project_id == project_id
+        and isinstance(market_record.analysis_json, dict)
+        else None
+    )
+
+    saved = (
+        db.query(Milestone3AIResult)
+        .filter(
+            Milestone3AIResult.project_id == project_id,
+            Milestone3AIResult.assessment_id == assessment.id,
+        )
+        .order_by(Milestone3AIResult.created_at.desc(), Milestone3AIResult.id.desc())
+        .first()
+    )
+    milestone3 = None
+    if saved is not None:
+        try:
+            milestone3 = {
+                "recommendations": RecommendationResult.model_validate(
+                    saved.recommendations_json
+                ).model_dump(mode="json"),
+                "mitigations": MitigationResult.model_validate(
+                    saved.mitigations_json
+                ).model_dump(mode="json"),
+            }
+        except ValidationError:
+            logger.exception("Ignoring invalid saved Milestone 3 report data for project %d", project_id)
+
+    # ML is an optional report section; absence of its dependencies/artifact must
+    # not prevent the assessment report from being generated.
+    ml_risk = _optional_ml_risk(project, project_id)
+
+    report = build_assessment_report(
+        project,
+        result.model_dump(mode="json"),
+        market_data,
+        milestone3,
+        ml_risk,
+    )
+    filename = f"ventureanalyzer-assessment-{project_id}.pdf"
+    return Response(
+        content=report,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
